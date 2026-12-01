@@ -1,0 +1,45 @@
+package main
+
+import (
+	"std/testing"
+)
+
+func TestParseIntelHexValidAndPageRounding(t *testing.T) {
+	// 4 bytes at address 0x0000: 0A E5 0D BF, checksum = -(04+00+00+00+0A+E5+0D+BF) = 0x41
+	sample := ":040000000AE50DBF41\n:00000001FF\n"
+	imgLen, ok := parseIntelHex(strBytes(sample))
+	t.Assert(ok, "valid Intel HEX parses cleanly")
+	t.AssertEqUint(u64(imgLen), 128, "rounded up to 128-byte ATmega32U4 page")
+	t.Assert(flashImgBuf[0] == 0x0A && flashImgBuf[1] == 0xE5 && flashImgBuf[2] == 0x0D && flashImgBuf[3] == 0xBF, "payload bytes match")
+	t.Assert(flashImgBuf[4] == 0xFF && flashImgBuf[127] == 0xFF, "unused page bytes filled with 0xFF")
+}
+
+func TestParseIntelHexRejectsBadChecksum(t *testing.T) {
+	bad := ":040000000AE50DBF42\n:00000001FF\n"
+	_, ok := parseIntelHex(strBytes(bad))
+	t.Assert(!ok, "corrupted checksum must fail")
+}
+
+func TestUF2Validation(t *testing.T) {
+	var blk [512]byte
+	// Magic0 = 0x0A324655
+	blk[0] = 0x55
+	blk[1] = 0x46
+	blk[2] = 0x32
+	blk[3] = 0x0A
+	// Magic1 = 0x9E5D5157
+	blk[4] = 0x57
+	blk[5] = 0x51
+	blk[6] = 0x5D
+	blk[7] = 0x9E
+	// MagicEnd = 0x0AB16F30
+	blk[508] = 0x30
+	blk[509] = 0x6F
+	blk[510] = 0xB1
+	blk[511] = 0x0A
+
+	t.Assert(isValidUF2(blk[:]), "valid 512-byte UF2 block passes")
+	blk[511] = 0x00
+	t.Assert(!isValidUF2(blk[:]), "corrupted UF2 end magic rejected")
+	t.Assert(!isValidUF2(blk[:100]), "non-512-aligned UF2 rejected")
+}

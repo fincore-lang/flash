@@ -1,0 +1,154 @@
+package main
+
+import (
+	"std/strings"
+)
+
+// Standalone Zero-Dependency FinCore Firmware Flasher (`github.com/fincore-lang/flash`).
+// Supports:
+//   - AVR / ATmega32U4 via AVR109 / Caterina USB serial bootloader (`/dev/ttyACM*`)
+//   - RP2040 via UF2 BOOTSEL mass-storage bootloader (`RPI-RP2`)
+
+const (
+	TargetAuto   u8 = 0
+	TargetAVR    u8 = 1
+	TargetRP2040 u8 = 2
+)
+
+func endsWithStr(b []byte, suf string) bool {
+	if len(b) < len(suf) {
+		return false
+	}
+	return strings.EqualStr(b[len(b)-len(suf):], suf)
+}
+
+func buildWithFinc(io Stdio, env Env, ex Exec, fincBin []byte, targetFlag string, srcPath []byte, outPath []byte) error with Div {
+	var envList [6]string
+	var envBuf [6][512]byte
+	nEnv := usize(0)
+	envKeys := [4]string{"PATH", "HOME", "FINCROOT", "FINCORE_ROOT"}
+	for k := usize(0); k < 4; k++ {
+		if val, ok := env.GetEnv(envKeys[k]); ok && len(val) > 0 {
+			el := formatTo(envBuf[nEnv][:], "%s=%s", envKeys[k], val)
+			envList[nEnv] = bytesToStr(envBuf[nEnv][:el])
+			nEnv++
+		}
+	}
+
+	var errBuf [4096]byte
+	if len(fincBin) > 0 {
+		var args [5]string
+		args[0] = "build"
+		args[1] = targetFlag
+		args[2] = "-o"
+		args[3] = bytesToStr(outPath)
+		args[4] = bytesToStr(srcPath)
+		st, en, err := ex.Run(bytesToStr(fincBin), args[:], envList[:nEnv], "", errBuf[:])
+		if en > 0 {
+			_ = io.WriteStderr(errBuf[:en])
+		}
+		if err != nil || st.Code != 0 {
+			return ErrExec
+		}
+		return nil
+	}
+
+	var args [6]string
+	args[0] = "finc"
+	args[1] = "build"
+	args[2] = targetFlag
+	args[3] = "-o"
+	args[4] = bytesToStr(outPath)
+	args[5] = bytesToStr(srcPath)
+	st, en, err := ex.Run("/usr/bin/env", args[:], envList[:nEnv], "", errBuf[:])
+	if en > 0 {
+		_ = io.WriteStderr(errBuf[:en])
+	}
+	if err != nil || st.Code != 0 {
+		return ErrExec
+	}
+	return nil
+}
+
+func main(io Stdio, env Env, fs FS, ex Exec, clock Clock) error with Div {
+	argc := env.ArgsCount()
+	var portBuf [256]byte
+	portLen := copy(portBuf[:], strBytes("/dev/ttyACM0"))
+	var mountBuf [256]byte
+	var mountLen usize = 0
+	var fincBuf [256]byte
+	var fincLen usize = 0
+	if fb, ok := env.GetEnv("FINC"); ok && len(fb) > 0 {
+		fincLen = copy(fincBuf[:], strBytes(fb))
+	}
+	var targetBuf [512]byte
+	var targetLen usize = 0
+	targetKind := TargetAuto
+
+	i := usize(1)
+	for i < argc {
+		arg := strBytes(env.Arg(i))
+		if strings.EqualStr(arg, "-h") || strings.EqualStr(arg, "--help") {
+			_ = io.WriteStdout(strBytes("usage: flash [--target=avr|rp2040] [--port=/dev/ttyACM0] [--mount=/media/.../RPI-RP2] [--finc=/path/to/finc] <firmware.hex|firmware.uf2|file.fc|dir>\n"))
+			return nil
+		} else if len(arg) > 9 && strings.EqualStr(arg[:9], "--target=") {
+			tv := arg[9:]
+			if strings.EqualStr(tv, "avr") || strings.EqualStr(tv, "atmega32u4") {
+				targetKind = TargetAVR
+			} else if strings.EqualStr(tv, "rp2040") || strings.EqualStr(tv, "pico") {
+				targetKind = TargetRP2040
+			} else {
+				_ = io.WriteStderr(strBytes("flash: unknown --target (expected avr or rp2040)\n"))
+				return ErrIO
+			}
+		} else if len(arg) > 7 && strings.EqualStr(arg[:7], "--port=") {
+			portLen = copy(portBuf[:], arg[7:])
+		} else if strings.EqualStr(arg, "-p") && i+1 < argc {
+			i++
+			portLen = copy(portBuf[:], strBytes(env.Arg(i)))
+		} else if len(arg) > 8 && strings.EqualStr(arg[:8], "--mount=") {
+			mountLen = copy(mountBuf[:], arg[8:])
+		} else if len(arg) > 7 && strings.EqualStr(arg[:7], "--finc=") {
+			fincLen = copy(fincBuf[:], arg[7:])
+		} else {
+			targetLen = copy(targetBuf[:], arg)
+		}
+		i++
+	}
+
+	if targetLen == 0 {
+		_ = io.WriteStderr(strBytes("usage: flash [--target=avr|rp2040] [--port=/dev/ttyACM0] [--mount=/media/.../RPI-RP2] <firmware.hex|firmware.uf2|file.fc|dir>\n"))
+		return ErrIO
+	}
+
+	src := targetBuf[:targetLen]
+	if targetKind == TargetAuto {
+		if endsWithStr(src, ".uf2") {
+			targetKind = TargetRP2040
+		} else {
+			targetKind = TargetAVR
+		}
+	}
+
+	if targetKind == TargetRP2040 {
+		var uf2PathBuf [512]byte
+		var uf2PathLen usize = 0
+		if endsWithStr(src, ".uf2") {
+			uf2PathLen = copy(uf2PathBuf[:], src)
+		} else {
+			uf2PathLen = copy(uf2PathBuf[:], strBytes("/tmp/finc_rp2040_flash.uf2"))
+			buildWithFinc(io, env, ex, fincBuf[:fincLen], "--target=rp2040", src, uf2PathBuf[:uf2PathLen])?
+		}
+		return flashRP2040UF2(io, env, fs, uf2PathBuf[:uf2PathLen], mountBuf[:mountLen])
+	}
+
+	var hexPathBuf [512]byte
+	var hexPathLen usize = 0
+	if endsWithStr(src, ".hex") {
+		hexPathLen = copy(hexPathBuf[:], src)
+	} else {
+		hexPathLen = copy(hexPathBuf[:], strBytes("/tmp/finc_avr_flash.hex"))
+		buildWithFinc(io, env, ex, fincBuf[:fincLen], "--target=atmega32u4", src, hexPathBuf[:hexPathLen])?
+	}
+	return flashAVR109(io, fs, clock, hexPathBuf[:hexPathLen], portBuf[:portLen])
+}
