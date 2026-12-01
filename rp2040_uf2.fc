@@ -1,4 +1,4 @@
-package main
+package main with Stdio, Env, FS, Exec, Clock, Div, Unsafe
 
 // RP2040 UF2 Mass-Storage Bootloader Flasher.
 // Validates UF2 block framing (magic0=0x0A324655, magic1=0x9E5D5157, magicEnd=0x0AB16F30)
@@ -8,8 +8,6 @@ const (
 	uf2BlockSize = 512
 	maxUf2Size   = 2 * 1024 * 1024
 )
-
-var uf2Buf [maxUf2Size]byte
 
 func readLE32(b const []byte, off usize) u32 {
 	return u32(b[off]) | (u32(b[off+1]) << 8) | (u32(b[off+2]) << 16) | (u32(b[off+3]) << 24)
@@ -64,6 +62,7 @@ func findRP2040Mount(env Env, fs FS, explicit []byte, dst []byte) (usize, bool) 
 }
 
 func flashRP2040UF2(io Stdio, env Env, fs FS, uf2Path []byte, explicitMount []byte) error {
+	var uf2Buf [maxUf2Size]byte
 	n, rerr := fs.ReadFileInto(bytesToStr(uf2Path), uf2Buf[:])
 	if rerr != nil {
 		_ = io.WriteStderr(strBytes("flash: failed to read UF2 file\n"))

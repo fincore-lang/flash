@@ -1,4 +1,4 @@
-package main
+package main with Stdio, Env, FS, Exec, Clock, Div, Unsafe
 
 import (
 	"std/strings"

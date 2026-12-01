@@ -1,4 +1,4 @@
-package main
+package main with Stdio, Env, FS, Exec, Clock, Div, Unsafe
 
 // Zero-Dependency AVR109 / Caterina USB Serial Flasher.
 // Flashes ATmega32U4 boards (Arduino Micro, RobotDyn Micro, Leonardo) directly
@@ -13,12 +13,6 @@ extern "_fc_rt_serial_close" func rtSerialClose(fd i64) i64
 const (
 	avrBaud57600 u64   = 0x1001
 	avrPageSize  usize = 128 // ATmega32U4 Flash page size = 128 bytes (64 words)
-)
-
-var (
-	flashImgBuf   [32768]byte
-	flashHexInBuf [98304]byte
-	flashReadBuf  [256]byte
 )
 
 func hexNib(c byte) (u8, bool) {
@@ -46,11 +40,11 @@ func hexByteAt(b const []byte, off usize) (u8, bool) {
 	return (hi << 4) | lo, true
 }
 
-// parseIntelHex decodes standard Intel HEX into flashImgBuf (0xFF filled) and
+// parseIntelHex decodes standard Intel HEX into imgBuf (0xFF filled) and
 // returns the highest written byte offset (rounded up to 128-byte page size).
-func parseIntelHex(hex const []byte) (usize, bool) {
-	for i := usize(0); i < len(flashImgBuf); i++ {
-		flashImgBuf[i] = 0xFF
+func parseIntelHex(hex const []byte, imgBuf []byte) (usize, bool) {
+	for i := usize(0); i < len(imgBuf); i++ {
+		imgBuf[i] = 0xFF
 	}
 	var maxAddr usize = 0
 	i := usize(0)
@@ -83,8 +77,8 @@ func parseIntelHex(hex const []byte) (usize, bool) {
 				return 0, false
 			}
 			sum += db
-			if recType == 0x00 && addr+k < len(flashImgBuf) {
-				flashImgBuf[addr+k] = db
+			if recType == 0x00 && addr+k < len(imgBuf) {
+				imgBuf[addr+k] = db
 				if addr+k+1 > maxAddr {
 					maxAddr = addr + k + 1
 				}
@@ -162,12 +156,15 @@ func probeCaterina(fd i64, outID []byte) bool with Div {
 }
 
 func flashAVR109(io Stdio, fs FS, clock Clock, hexPath []byte, port []byte) error with Div {
+	var flashImgBuf [32768]byte
+	var flashHexInBuf [98304]byte
+	var flashReadBuf [256]byte
 	hexN, rerr := fs.ReadFileInto(bytesToStr(hexPath), flashHexInBuf[:])
 	if rerr != nil {
 		_ = io.WriteStderr(strBytes("flash: failed to read Intel HEX file\n"))
 		return rerr
 	}
-	imgLen, hok := parseIntelHex(flashHexInBuf[:hexN])
+	imgLen, hok := parseIntelHex(flashHexInBuf[:hexN], flashImgBuf[:])
 	if !hok {
 		_ = io.WriteStderr(strBytes("flash: invalid Intel HEX file\n"))
 		return ErrIO
