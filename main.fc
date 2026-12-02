@@ -9,11 +9,11 @@ import (
 //   - AVR / ATmega32U4 via AVR109 / Caterina USB serial bootloader (`/dev/ttyACM*`)
 //   - RP2040 via UF2 BOOTSEL mass-storage bootloader (`RPI-RP2`)
 
-const (
-	TargetAuto   u8 = 0
-	TargetAVR    u8 = 1
-	TargetRP2040 u8 = 2
-)
+type TargetKind enum u8 {
+	Auto   = 0
+	AVR    = 1
+	RP2040 = 2
+}
 
 func endsWithStr(b []byte, suf string) bool {
 	if len(b) < len(suf) {
@@ -27,9 +27,9 @@ func buildWithFinc(io Stdio, env Env, ex Exec, fincBin []byte, targetFlag string
 	var envBuf [6][512]byte
 	nEnv := usize(0)
 	envKeys := [4]string{"PATH", "HOME", "FINCROOT", "FINCORE_ROOT"}
-	for k := usize(0); k < 4; k++ {
-		if val, ok := env.GetEnv(envKeys[k]); ok && len(val) > 0 {
-			el := formatTo(envBuf[nEnv][:], "%s=%s", envKeys[k], val)
+	for _, key := range envKeys {
+		if val, ok := env.GetEnv(key); ok && len(val) > 0 {
+			el := formatTo(envBuf[nEnv][:], "%s=%s", key, val)
 			envList[nEnv] = bytesToStr(envBuf[nEnv][:el])
 			nEnv++
 		}
@@ -83,7 +83,7 @@ func main(io Stdio, env Env, fs FS, ex Exec, clock Clock) error with Div {
 	}
 	var targetBuf [512]byte
 	var targetLen usize = 0
-	targetKind := TargetAuto
+	targetKind := TargetKind.Auto
 
 	i := usize(1)
 	for i < argc {
@@ -94,9 +94,9 @@ func main(io Stdio, env Env, fs FS, ex Exec, clock Clock) error with Div {
 		} else if len(arg) > 9 && strings.EqualStr(arg[:9], "--target=") {
 			tv := arg[9:]
 			if strings.EqualStr(tv, "avr") || strings.EqualStr(tv, "atmega32u4") {
-				targetKind = TargetAVR
+				targetKind = TargetKind.AVR
 			} else if strings.EqualStr(tv, "rp2040") || strings.EqualStr(tv, "pico") {
-				targetKind = TargetRP2040
+				targetKind = TargetKind.RP2040
 			} else {
 				_ = io.WriteStderr(strBytes("flash: unknown --target (expected avr or rp2040)\n"))
 				return ErrIO
@@ -122,33 +122,36 @@ func main(io Stdio, env Env, fs FS, ex Exec, clock Clock) error with Div {
 	}
 
 	src := targetBuf[:targetLen]
-	if targetKind == TargetAuto {
+	if targetKind == TargetKind.Auto {
 		if endsWithStr(src, ".uf2") {
-			targetKind = TargetRP2040
+			targetKind = TargetKind.RP2040
 		} else {
-			targetKind = TargetAVR
+			targetKind = TargetKind.AVR
 		}
 	}
 
-	if targetKind == TargetRP2040 {
-		var uf2PathBuf [512]byte
-		var uf2PathLen usize = 0
-		if endsWithStr(src, ".uf2") {
-			uf2PathLen = copy(uf2PathBuf[:], src)
-		} else {
-			uf2PathLen = copy(uf2PathBuf[:], strBytes("/tmp/finc_rp2040_flash.uf2"))
-			buildWithFinc(io, env, ex, fincBuf[:fincLen], "--target=rp2040", src, uf2PathBuf[:uf2PathLen])?
+	match targetKind {
+		TargetKind.RP2040 -> {
+			var uf2PathBuf [512]byte
+			var uf2PathLen usize = 0
+			if endsWithStr(src, ".uf2") {
+				uf2PathLen = copy(uf2PathBuf[:], src)
+			} else {
+				uf2PathLen = copy(uf2PathBuf[:], strBytes("/tmp/finc_rp2040_flash.uf2"))
+				buildWithFinc(io, env, ex, fincBuf[:fincLen], "--target=rp2040", src, uf2PathBuf[:uf2PathLen])?
+			}
+			return flashRP2040UF2(io, env, fs, uf2PathBuf[:uf2PathLen], mountBuf[:mountLen])
 		}
-		return flashRP2040UF2(io, env, fs, uf2PathBuf[:uf2PathLen], mountBuf[:mountLen])
+		TargetKind.AVR | TargetKind.Auto -> {
+			var hexPathBuf [512]byte
+			var hexPathLen usize = 0
+			if endsWithStr(src, ".hex") {
+				hexPathLen = copy(hexPathBuf[:], src)
+			} else {
+				hexPathLen = copy(hexPathBuf[:], strBytes("/tmp/finc_avr_flash.hex"))
+				buildWithFinc(io, env, ex, fincBuf[:fincLen], "--target=atmega32u4", src, hexPathBuf[:hexPathLen])?
+			}
+			return flashAVR109(io, fs, clock, hexPathBuf[:hexPathLen], portBuf[:portLen])
+		}
 	}
-
-	var hexPathBuf [512]byte
-	var hexPathLen usize = 0
-	if endsWithStr(src, ".hex") {
-		hexPathLen = copy(hexPathBuf[:], src)
-	} else {
-		hexPathLen = copy(hexPathBuf[:], strBytes("/tmp/finc_avr_flash.hex"))
-		buildWithFinc(io, env, ex, fincBuf[:fincLen], "--target=atmega32u4", src, hexPathBuf[:hexPathLen])?
-	}
-	return flashAVR109(io, fs, clock, hexPathBuf[:hexPathLen], portBuf[:portLen])
 }
