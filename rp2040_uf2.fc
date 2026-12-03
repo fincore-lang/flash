@@ -1,4 +1,4 @@
-package main with Stdio, Env, FS, Exec, Clock, Div, Unsafe
+package main with Stdio, Env, FS, Exec, Clock, Mem, Div, Unsafe
 
 // RP2040 UF2 Mass-Storage Bootloader Flasher.
 // Validates UF2 block framing (magic0=0x0A324655, magic1=0x9E5D5157, magicEnd=0x0AB16F30)
@@ -61,32 +61,34 @@ func findRP2040Mount(env Env, fs FS, explicit []byte, dst []byte) (usize, bool) 
 	return 0, false
 }
 
-func flashRP2040UF2(io Stdio, env Env, fs FS, uf2Path []byte, explicitMount []byte) error {
-	var uf2Buf [maxUf2Size]byte
-	n, rerr := fs.ReadFileInto(bytesToStr(uf2Path), uf2Buf[:])
-	if rerr != nil {
-		_ = io.WriteStderr(strBytes("flash: failed to read UF2 file\n"))
-		return rerr
+func flashRP2040UF2(io Stdio, env Env, fs FS, mem Mem, uf2Path []byte, explicitMount []byte) error {
+	scope slab := mem.Reserve(maxUf2Size) {
+		uf2Buf := slab.Bytes()
+		n, rerr := fs.ReadFileInto(bytesToStr(uf2Path), uf2Buf)
+		if rerr != nil {
+			_ = io.WriteStderr(strBytes("flash: failed to read UF2 file\n"))
+			return rerr
+		}
+		if !isValidUF2(uf2Buf[:n]) {
+			_ = io.WriteStderr(strBytes("flash: invalid UF2 image (bad magic or block alignment)\n"))
+			return ErrIO
+		}
+		var mntBuf [256]byte
+		mntLen, found := findRP2040Mount(env, fs, explicitMount, mntBuf[:])
+		if !found {
+			_ = io.WriteStderr(strBytes("flash: RPI-RP2 BOOTSEL drive not found (hold BOOTSEL while plugging Pico, or pass --mount=<dir>)\n"))
+			return ErrIO
+		}
+		var dstPath [320]byte
+		dl := formatTo(dstPath[:], "%s/firmware.uf2", bytesToStr(mntBuf[:mntLen]))
+		if werr := fs.WriteFile(bytesToStr(dstPath[:dl]), uf2Buf[:n]); werr != nil {
+			_ = io.WriteStderr(strBytes("flash: failed to write firmware.uf2 to RPI-RP2 volume\n"))
+			return werr
+		}
+		var msg [256]byte
+		mn := formatTo(msg[:], "flash: wrote %d bytes (%d UF2 blocks) to %s — RP2040 rebooting!\n",
+			n, n/uf2BlockSize, bytesToStr(dstPath[:dl]))
+		_ = io.WriteStdout(msg[:mn])
+		return nil
 	}
-	if !isValidUF2(uf2Buf[:n]) {
-		_ = io.WriteStderr(strBytes("flash: invalid UF2 image (bad magic or block alignment)\n"))
-		return ErrIO
-	}
-	var mntBuf [256]byte
-	mntLen, found := findRP2040Mount(env, fs, explicitMount, mntBuf[:])
-	if !found {
-		_ = io.WriteStderr(strBytes("flash: RPI-RP2 BOOTSEL drive not found (hold BOOTSEL while plugging Pico, or pass --mount=<dir>)\n"))
-		return ErrIO
-	}
-	var dstPath [320]byte
-	dl := formatTo(dstPath[:], "%s/firmware.uf2", bytesToStr(mntBuf[:mntLen]))
-	if werr := fs.WriteFile(bytesToStr(dstPath[:dl]), uf2Buf[:n]); werr != nil {
-		_ = io.WriteStderr(strBytes("flash: failed to write firmware.uf2 to RPI-RP2 volume\n"))
-		return werr
-	}
-	var msg [256]byte
-	mn := formatTo(msg[:], "flash: wrote %d bytes (%d UF2 blocks) to %s — RP2040 rebooting!\n",
-		n, n/uf2BlockSize, bytesToStr(dstPath[:dl]))
-	_ = io.WriteStdout(msg[:mn])
-	return nil
 }
