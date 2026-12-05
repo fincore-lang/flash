@@ -8,7 +8,7 @@ func TestParseIntelHexValidAndPageRounding(t *testing.T) {
 	// 4 bytes at address 0x0000: 0A E5 0D BF, checksum = -(04+00+00+00+0A+E5+0D+BF) = 0x41
 	sample := ":040000000AE50DBF41\n:00000001FF\n"
 	var imgBuf [256]byte
-	imgLen, ok := parseIntelHex(strBytes(sample), imgBuf[:])
+	imgLen, ok := parseIntelHex(strView(sample), imgBuf[:])
 	t.Assert(ok, "valid Intel HEX parses cleanly")
 	t.AssertEqUint(u64(imgLen), 128, "rounded up to 128-byte ATmega32U4 page")
 	t.Assert(imgBuf[0] == 0x0A && imgBuf[1] == 0xE5 && imgBuf[2] == 0x0D && imgBuf[3] == 0xBF, "payload bytes match")
@@ -18,7 +18,7 @@ func TestParseIntelHexValidAndPageRounding(t *testing.T) {
 func TestParseIntelHexRejectsBadChecksum(t *testing.T) {
 	bad := ":040000000AE50DBF42\n:00000001FF\n"
 	var imgBuf [256]byte
-	_, ok := parseIntelHex(strBytes(bad), imgBuf[:])
+	_, ok := parseIntelHex(strView(bad), imgBuf[:])
 	t.Assert(!ok, "corrupted checksum must fail")
 }
 
