@@ -161,12 +161,12 @@ func flashAVR109(io Stdio, fs FS, clock Clock, hexPath []byte, port []byte) erro
 	var flashReadBuf [256]byte
 	hexN, rerr := fs.ReadFileInto(string(hexPath), flashHexInBuf[:])
 	if rerr != nil {
-		_ = io.WriteStderr(strView("flash: failed to read Intel HEX file\n"))
+		_ = io.WriteStderr(const []byte("flash: failed to read Intel HEX file\n"))
 		return rerr
 	}
 	imgLen, hok := parseIntelHex(flashHexInBuf[:hexN], flashImgBuf[:])
 	if !hok {
-		_ = io.WriteStderr(strView("flash: invalid Intel HEX file\n"))
+		_ = io.WriteStderr(const []byte("flash: invalid Intel HEX file\n"))
 		return ErrIO
 	}
 
@@ -185,14 +185,14 @@ func flashAVR109(io Stdio, fs FS, clock Clock, hexPath []byte, port []byte) erro
 				_ = rtSerialClose(fd)
 			}
 			fd = -1
-			_ = io.WriteStdout(strView("flash: triggering 1200-bps Caterina bootloader reset...\n"))
+			_ = io.WriteStdout(const []byte("flash: triggering 1200-bps Caterina bootloader reset...\n"))
 			unsafe {
 				_ = rtSerialTouch1200(slicePtr(port), len(port))
 			}
 			clock.Sleep(1400 * Millisecond)
 		}
 	} else {
-		_ = io.WriteStdout(strView("flash: waiting for ATmega32U4 Caterina bootloader (tap RESET if needed)...\n"))
+		_ = io.WriteStdout(const []byte("flash: waiting for ATmega32U4 Caterina bootloader (tap RESET if needed)...\n"))
 	}
 
 	if !inBootloader {
@@ -215,7 +215,7 @@ func flashAVR109(io Stdio, fs FS, clock Clock, hexPath []byte, port []byte) erro
 	}
 
 	if !inBootloader || fd < 0 {
-		_ = io.WriteStderr(strView("flash: could not connect to Caterina bootloader (check permissions on port or tap RESET)\n"))
+		_ = io.WriteStderr(const []byte("flash: could not connect to Caterina bootloader (check permissions on port or tap RESET)\n"))
 		return ErrIO
 	}
 
@@ -229,7 +229,7 @@ func flashAVR109(io Stdio, fs FS, clock Clock, hexPath []byte, port []byte) erro
 	cmd1[0] = 'P'
 	if !serialWriteAll(fd, cmd1[:]) || !serialExpectCR(fd) {
 		unsafe { _ = rtSerialClose(fd) }
-		_ = io.WriteStderr(strView("flash: failed to enter programming mode\n"))
+		_ = io.WriteStderr(const []byte("flash: failed to enter programming mode\n"))
 		return ErrIO
 	}
 
@@ -243,7 +243,7 @@ func flashAVR109(io Stdio, fs FS, clock Clock, hexPath []byte, port []byte) erro
 		addrCmd[2] = byte(wordAddr & 0xFF)
 		if !serialWriteAll(fd, addrCmd[:]) || !serialExpectCR(fd) {
 			unsafe { _ = rtSerialClose(fd) }
-			_ = io.WriteStderr(strView("flash: address command failed\n"))
+			_ = io.WriteStderr(const []byte("flash: address command failed\n"))
 			return ErrIO
 		}
 		hdr[0] = 'B'
@@ -252,7 +252,7 @@ func flashAVR109(io Stdio, fs FS, clock Clock, hexPath []byte, port []byte) erro
 		hdr[3] = 'F'
 		if !serialWriteAll(fd, hdr[:]) || !serialWriteAll(fd, flashImgBuf[off:off+avrPageSize]) || !serialExpectCR(fd) {
 			unsafe { _ = rtSerialClose(fd) }
-			_ = io.WriteStderr(strView("flash: flash page write failed\n"))
+			_ = io.WriteStderr(const []byte("flash: flash page write failed\n"))
 			return ErrIO
 		}
 	}
@@ -265,7 +265,7 @@ func flashAVR109(io Stdio, fs FS, clock Clock, hexPath []byte, port []byte) erro
 		addrCmd[2] = byte(wordAddr & 0xFF)
 		if !serialWriteAll(fd, addrCmd[:]) || !serialExpectCR(fd) {
 			unsafe { _ = rtSerialClose(fd) }
-			_ = io.WriteStderr(strView("flash: verify address failed\n"))
+			_ = io.WriteStderr(const []byte("flash: verify address failed\n"))
 			return ErrIO
 		}
 		hdr[0] = 'g'
@@ -274,13 +274,13 @@ func flashAVR109(io Stdio, fs FS, clock Clock, hexPath []byte, port []byte) erro
 		hdr[3] = 'F'
 		if !serialWriteAll(fd, hdr[:]) || !serialReadExact(fd, flashReadBuf[:avrPageSize], 1500) {
 			unsafe { _ = rtSerialClose(fd) }
-			_ = io.WriteStderr(strView("flash: verify read failed\n"))
+			_ = io.WriteStderr(const []byte("flash: verify read failed\n"))
 			return ErrIO
 		}
 		for k := usize(0); k < avrPageSize; k++ {
 			if flashReadBuf[k] != flashImgBuf[off+k] {
 				unsafe { _ = rtSerialClose(fd) }
-				_ = io.WriteStderr(strView("flash: verify mismatch!\n"))
+				_ = io.WriteStderr(const []byte("flash: verify mismatch!\n"))
 				return ErrIO
 			}
 		}
@@ -296,6 +296,6 @@ func flashAVR109(io Stdio, fs FS, clock Clock, hexPath []byte, port []byte) erro
 	unsafe {
 		_ = rtSerialClose(fd)
 	}
-	_ = io.WriteStdout(strView("flash: verified 100% OK — ATmega32U4 booted into FinCore firmware!\n"))
+	_ = io.WriteStdout(const []byte("flash: verified 100% OK — ATmega32U4 booted into FinCore firmware!\n"))
 	return nil
 }

@@ -73,13 +73,13 @@ func buildWithFinc(io Stdio, env Env, ex Exec, fincBin []byte, targetFlag string
 func main(io Stdio, env Env, fs FS, ex Exec, clock Clock, mem Mem) error with Div {
 	argc := env.ArgsCount()
 	var portBuf [256]byte
-	portLen := copy(portBuf[:], strView("/dev/ttyACM0"))
+	portLen := copy(portBuf[:], const []byte("/dev/ttyACM0"))
 	var mountBuf [256]byte
 	var mountLen usize = 0
 	var fincBuf [256]byte
 	var fincLen usize = 0
 	if fb, ok := env.GetEnv("FINC"); ok && len(fb) > 0 {
-		fincLen = copy(fincBuf[:], strView(fb))
+		fincLen = copy(fincBuf[:], const []byte(fb))
 	}
 	var targetBuf [512]byte
 	var targetLen usize = 0
@@ -87,9 +87,9 @@ func main(io Stdio, env Env, fs FS, ex Exec, clock Clock, mem Mem) error with Di
 
 	i := usize(1)
 	for i < argc {
-		arg := strView(env.Arg(i))
+		arg := const []byte(env.Arg(i))
 		if strings.EqualStr(arg, "-h") || strings.EqualStr(arg, "--help") {
-			_ = io.WriteStdout(strView("usage: flash [--target=avr|rp2040] [--port=/dev/ttyACM0] [--mount=/media/.../RPI-RP2] [--finc=/path/to/finc] <firmware.hex|firmware.uf2|file.fc|dir>\n"))
+			_ = io.WriteStdout(const []byte("usage: flash [--target=avr|rp2040] [--port=/dev/ttyACM0] [--mount=/media/.../RPI-RP2] [--finc=/path/to/finc] <firmware.hex|firmware.uf2|file.fc|dir>\n"))
 			return nil
 		} else if len(arg) > 9 && strings.EqualStr(arg[:9], "--target=") {
 			tv := arg[9:]
@@ -98,14 +98,14 @@ func main(io Stdio, env Env, fs FS, ex Exec, clock Clock, mem Mem) error with Di
 			} else if strings.EqualStr(tv, "rp2040") || strings.EqualStr(tv, "pico") {
 				targetKind = TargetKind.RP2040
 			} else {
-				_ = io.WriteStderr(strView("flash: unknown --target (expected avr or rp2040)\n"))
+				_ = io.WriteStderr(const []byte("flash: unknown --target (expected avr or rp2040)\n"))
 				return ErrIO
 			}
 		} else if len(arg) > 7 && strings.EqualStr(arg[:7], "--port=") {
 			portLen = copy(portBuf[:], arg[7:])
 		} else if strings.EqualStr(arg, "-p") && i+1 < argc {
 			i++
-			portLen = copy(portBuf[:], strView(env.Arg(i)))
+			portLen = copy(portBuf[:], const []byte(env.Arg(i)))
 		} else if len(arg) > 8 && strings.EqualStr(arg[:8], "--mount=") {
 			mountLen = copy(mountBuf[:], arg[8:])
 		} else if len(arg) > 7 && strings.EqualStr(arg[:7], "--finc=") {
@@ -117,7 +117,7 @@ func main(io Stdio, env Env, fs FS, ex Exec, clock Clock, mem Mem) error with Di
 	}
 
 	if targetLen == 0 {
-		_ = io.WriteStderr(strView("usage: flash [--target=avr|rp2040] [--port=/dev/ttyACM0] [--mount=/media/.../RPI-RP2] <firmware.hex|firmware.uf2|file.fc|dir>\n"))
+		_ = io.WriteStderr(const []byte("usage: flash [--target=avr|rp2040] [--port=/dev/ttyACM0] [--mount=/media/.../RPI-RP2] <firmware.hex|firmware.uf2|file.fc|dir>\n"))
 		return ErrIO
 	}
 
@@ -137,7 +137,7 @@ func main(io Stdio, env Env, fs FS, ex Exec, clock Clock, mem Mem) error with Di
 			if endsWithStr(src, ".uf2") {
 				uf2PathLen = copy(uf2PathBuf[:], src)
 			} else {
-				uf2PathLen = copy(uf2PathBuf[:], strView("/tmp/finc_rp2040_flash.uf2"))
+				uf2PathLen = copy(uf2PathBuf[:], const []byte("/tmp/finc_rp2040_flash.uf2"))
 				buildWithFinc(io, env, ex, fincBuf[:fincLen], "--target=rp2040", src, uf2PathBuf[:uf2PathLen])?
 			}
 			return flashRP2040UF2(io, env, fs, mem, uf2PathBuf[:uf2PathLen], mountBuf[:mountLen])
@@ -148,7 +148,7 @@ func main(io Stdio, env Env, fs FS, ex Exec, clock Clock, mem Mem) error with Di
 			if endsWithStr(src, ".hex") {
 				hexPathLen = copy(hexPathBuf[:], src)
 			} else {
-				hexPathLen = copy(hexPathBuf[:], strView("/tmp/finc_avr_flash.hex"))
+				hexPathLen = copy(hexPathBuf[:], const []byte("/tmp/finc_avr_flash.hex"))
 				buildWithFinc(io, env, ex, fincBuf[:fincLen], "--target=atmega32u4", src, hexPathBuf[:hexPathLen])?
 			}
 			return flashAVR109(io, fs, clock, hexPathBuf[:hexPathLen], portBuf[:portLen])
