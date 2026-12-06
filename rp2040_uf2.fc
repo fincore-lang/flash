@@ -1,12 +1,13 @@
-package main with Stdio, Env, FS, Exec, Clock, Mem, Div, Unsafe
+package main with Stdio, Env, FS, Exec, Clock, Div, Unsafe
+
+import "std/bufio"
 
 // RP2040 UF2 Mass-Storage Bootloader Flasher.
-// Validates UF2 block framing (magic0=0x0A324655, magic1=0x9E5D5157, magicEnd=0x0AB16F30)
-// and writes the firmware image to a mounted `RPI-RP2` BOOTSEL volume.
+// Streams and validates 512-byte UF2 blocks (magic0=0x0A324655, magic1=0x9E5D5157, magicEnd=0x0AB16F30)
+// via `std/bufio` over `[auto]byte` (zero 2 MiB ceiling, zero `Mem.Reserve` slab!).
 
 const (
 	uf2BlockSize = 512
-	maxUf2Size   = 2 * 1024 * 1024
 )
 
 func readLE32(b const []byte, off usize) u32 {
@@ -61,34 +62,60 @@ func findRP2040Mount(env Env, fs FS, explicit []byte, dst []byte) (usize, bool) 
 	return 0, false
 }
 
-func flashRP2040UF2(io Stdio, env Env, fs FS, mem Mem, uf2Path []byte, explicitMount []byte) error {
-	scope slab := mem.Reserve(maxUf2Size) {
-		uf2Buf := slab.Bytes()
-		n, rerr := fs.ReadFileInto(string(uf2Path), uf2Buf)
+func flashRP2040UF2(io Stdio, env Env, fs FS, uf2Path []byte, explicitMount []byte) error {
+	srcStr := string(uf2Path)
+	totalBytes, szErr := fs.FileSize(srcStr)
+	if szErr != nil {
+		_ = io.WriteStderr(const []byte("flash: failed to stat UF2 file\n"))
+		return szErr
+	}
+	if totalBytes < uf2BlockSize || (totalBytes%uf2BlockSize) != 0 {
+		_ = io.WriteStderr(const []byte("flash: invalid UF2 image (empty or non-512-byte aligned)\n"))
+		return ErrIO
+	}
+	// Stream-validate every 512-byte UF2 block in L2-optimal `[auto]byte` chunks (no upper size limit!).
+	var streamBuf [auto]byte
+	alignedCap := (len(streamBuf) / uf2BlockSize) * uf2BlockSize
+	if alignedCap < uf2BlockSize {
+		return ErrIO
+	}
+	r := bufio.NewReader(srcStr, streamBuf[:alignedCap])
+	maxSteps := (totalBytes / u64(uf2BlockSize)) + 1
+	var validated u64 = 0
+	for step := u64(0); step < maxSteps && !r.EOF(); step++ {
+		chunk, rerr := r.ReadChunk(fs)
 		if rerr != nil {
 			_ = io.WriteStderr(const []byte("flash: failed to read UF2 file\n"))
 			return rerr
 		}
-		if !isValidUF2(uf2Buf[:n]) {
+		if len(chunk) == 0 {
+			break
+		}
+		if !isValidUF2(chunk) {
 			_ = io.WriteStderr(const []byte("flash: invalid UF2 image (bad magic or block alignment)\n"))
 			return ErrIO
 		}
-		var mntBuf [256]byte
-		mntLen, found := findRP2040Mount(env, fs, explicitMount, mntBuf[:])
-		if !found {
-			_ = io.WriteStderr(const []byte("flash: RPI-RP2 BOOTSEL drive not found (hold BOOTSEL while plugging Pico, or pass --mount=<dir>)\n"))
-			return ErrIO
-		}
-		var dstPath [320]byte
-		dl := formatTo(dstPath[:], "%s/firmware.uf2", string(mntBuf[:mntLen]))
-		if werr := fs.WriteFile(string(dstPath[:dl]), uf2Buf[:n]); werr != nil {
-			_ = io.WriteStderr(const []byte("flash: failed to write firmware.uf2 to RPI-RP2 volume\n"))
-			return werr
-		}
-		var msg [256]byte
-		mn := formatTo(msg[:], "flash: wrote %d bytes (%d UF2 blocks) to %s — RP2040 rebooting!\n",
-			n, n/uf2BlockSize, string(dstPath[:dl]))
-		_ = io.WriteStdout(msg[:mn])
-		return nil
+		validated += u64(len(chunk))
 	}
+	if validated != totalBytes {
+		_ = io.WriteStderr(const []byte("flash: truncated UF2 read\n"))
+		return ErrIO
+	}
+	var mntBuf [256]byte
+	mntLen, found := findRP2040Mount(env, fs, explicitMount, mntBuf[:])
+	if !found {
+		_ = io.WriteStderr(const []byte("flash: RPI-RP2 BOOTSEL drive not found (hold BOOTSEL while plugging Pico, or pass --mount=<dir>)\n"))
+		return ErrIO
+	}
+	var dstPath [320]byte
+	dl := formatTo(dstPath[:], "%s/firmware.uf2", string(mntBuf[:mntLen]))
+	if werr := bufio.CopyFile(fs, srcStr, string(dstPath[:dl]), streamBuf[:]); werr != nil {
+		_ = io.WriteStderr(const []byte("flash: failed to write firmware.uf2 to RPI-RP2 volume\n"))
+		return werr
+	}
+	var msg [256]byte
+	mn := formatTo(msg[:], "flash: wrote %d bytes (%d UF2 blocks) to %s — RP2040 rebooting!\n",
+		totalBytes, totalBytes/uf2BlockSize, string(dstPath[:dl]))
+	_ = io.WriteStdout(msg[:mn])
+	return nil
 }

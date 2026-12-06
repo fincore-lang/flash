@@ -1,4 +1,4 @@
-package main with Stdio, Env, FS, Exec, Clock, Mem, Div, Unsafe
+package main with Stdio, Env, FS, Exec, Clock, Div, Unsafe
 
 import (
 	"std/strings"
@@ -70,7 +70,7 @@ func buildWithFinc(io Stdio, env Env, ex Exec, fincBin []byte, targetFlag string
 	return nil
 }
 
-func main(io Stdio, env Env, fs FS, ex Exec, clock Clock, mem Mem) error with Div {
+func main(io Stdio, env Env, fs FS, ex Exec, clock Clock) error with Div {
 	argc := env.ArgsCount()
 	var portBuf [256]byte
 	portLen := copy(portBuf[:], const []byte("/dev/ttyACM0"))
@@ -140,7 +140,7 @@ func main(io Stdio, env Env, fs FS, ex Exec, clock Clock, mem Mem) error with Di
 				uf2PathLen = copy(uf2PathBuf[:], const []byte("/tmp/finc_rp2040_flash.uf2"))
 				buildWithFinc(io, env, ex, fincBuf[:fincLen], "--target=rp2040", src, uf2PathBuf[:uf2PathLen])?
 			}
-			return flashRP2040UF2(io, env, fs, mem, uf2PathBuf[:uf2PathLen], mountBuf[:mountLen])
+			return flashRP2040UF2(io, env, fs, uf2PathBuf[:uf2PathLen], mountBuf[:mountLen])
 		}
 		TargetKind.AVR | TargetKind.Auto -> {
 			var hexPathBuf [512]byte
