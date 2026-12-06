@@ -1,4 +1,4 @@
-package main with Stdio, Env, FS, Exec, Clock, Div, Unsafe
+package main with Stdio, Env, FS, Exec, Clock, Guarded, Unsafe
 
 import (
 	"std/strings"
@@ -22,7 +22,7 @@ func endsWithStr(b []byte, suf string) bool {
 	return strings.EqualStr(b[len(b)-len(suf):], suf)
 }
 
-func buildWithFinc(io Stdio, env Env, ex Exec, fincBin []byte, targetFlag string, srcPath []byte, outPath []byte) error with Div {
+func buildWithFinc(io Stdio, env Env, ex Exec, fincBin []byte, targetFlag string, srcPath []byte, outPath []byte) error with Guarded {
 	var envList [6]string
 	var envBuf [6][512]byte
 	nEnv := usize(0)
@@ -70,7 +70,7 @@ func buildWithFinc(io Stdio, env Env, ex Exec, fincBin []byte, targetFlag string
 	return nil
 }
 
-func main(io Stdio, env Env, fs FS, ex Exec, clock Clock) error with Div {
+func main(io Stdio, env Env, fs FS, ex Exec, clock Clock) error with Guarded, Unsafe {
 	argc := env.ArgsCount()
 	var portBuf [256]byte
 	portLen := copy(portBuf[:], const []byte("/dev/ttyACM0"))
