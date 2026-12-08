@@ -1,4 +1,4 @@
-package main with Stdio, Env, FS, Exec, Clock, Guarded, Unsafe
+package main with Stdio, Env, FS, Exec, Clock, Syscall, Guarded, Unsafe
 
 import "std/bufio"
 

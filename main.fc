@@ -1,4 +1,4 @@
-package main with Stdio, Env, FS, Exec, Clock, Guarded, Unsafe
+package main with Stdio, Env, FS, Exec, Clock, Syscall, Guarded, Unsafe
 
 import (
 	"std/strings"
@@ -70,7 +70,7 @@ func buildWithFinc(io Stdio, env Env, ex Exec, fincBin []byte, targetFlag string
 	return nil
 }
 
-func main(io Stdio, env Env, fs FS, ex Exec, clock Clock) error with Guarded, Unsafe {
+func main(io Stdio, env Env, fs FS, ex Exec, clock Clock, sys Syscall) error with Guarded, Unsafe {
 	argc := env.ArgsCount()
 	var portBuf [256]byte
 	portLen := copy(portBuf[:], const []byte("/dev/ttyACM0"))
@@ -151,7 +151,7 @@ func main(io Stdio, env Env, fs FS, ex Exec, clock Clock) error with Guarded, Un
 				hexPathLen = copy(hexPathBuf[:], const []byte("/tmp/finc_avr_flash.hex"))
 				buildWithFinc(io, env, ex, fincBuf[:fincLen], "--target=atmega32u4", src, hexPathBuf[:hexPathLen])?
 			}
-			return flashAVR109(io, fs, clock, hexPathBuf[:hexPathLen], portBuf[:portLen])
+			return flashAVR109(io, fs, clock, sys, hexPathBuf[:hexPathLen], portBuf[:portLen])
 		}
 	}
 }
