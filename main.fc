@@ -1,4 +1,4 @@
-package main with Stdio, Env, FS, Exec, Clock, Syscall, Guarded, Unsafe
+package main with Stdio, Env, FS, Exec, Clock, Syscall, Guarded
 
 import (
 	"std/strings"
@@ -70,7 +70,7 @@ func buildWithFinc(io Stdio, env Env, ex Exec, fincBin []byte, targetFlag string
 	return nil
 }
 
-func main(io Stdio, env Env, fs FS, ex Exec, clock Clock, sys Syscall) error with Guarded, Unsafe {
+func main(io Stdio, env Env, fs FS, ex Exec, clock Clock, sys Syscall) error with Guarded {
 	argc := env.ArgsCount()
 	var portBuf [256]byte
 	portLen := copy(portBuf[:], const []byte("/dev/ttyACM0"))
