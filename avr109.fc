@@ -26,8 +26,8 @@ const (
 	ioctlTIOCMSET u64 = 0x5418
 )
 
-extern "syscall:0" func avrSysRead(sys Syscall, fd const *FD, buf []byte) i64
-extern "syscall:1" func avrSysWrite(sys Syscall, fd const *FD, buf const []byte) i64
+extern "syscall:0" func avrSysRead(sys Syscall, fd const *FD, buf []byte) (n i64 where n <= i64(len(buf)))
+extern "syscall:1" func avrSysWrite(sys Syscall, fd const *FD, buf const []byte) (n i64 where n <= i64(len(buf)))
 extern "syscall:3" func avrSysClose(sys Syscall, fd FD) i64
 extern "syscall:7" func avrSysPoll(sys Syscall, pfd *[8]byte, nfds u64, timeoutMs i64) i64
 extern "syscall:16" func avrSysIoctlTermios(sys Syscall, fd const *FD, req u64, tio *[64]byte) i64
